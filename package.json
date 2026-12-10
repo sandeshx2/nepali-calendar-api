@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Fast, accurate Nepali (Bikram Sambat) calendar API on Cloudflare Workers: BS <-> AD conversion, month/year calendars, Nepal holidays and today's date in Asia/Kathmandu.",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=22"
