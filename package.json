@@ -1,0 +1,22 @@
+{
+  "name": "nepali-calendar-api",
+  "version": "1.0.0",
+  "description": "Fast, accurate Nepali (Bikram Sambat) calendar API on Cloudflare Workers: BS <-> AD conversion, month/year calendars, Nepal holidays and today's date in Asia/Kathmandu.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "bench": "node scripts/bench.ts",
+    "test": "node --test test/calendar.test.ts test/api.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.0.0"
+  }
+}
