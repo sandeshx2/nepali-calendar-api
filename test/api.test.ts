@@ -138,40 +138,71 @@ test("today has Nepal time; caches and ETag/304 work", async () => {
   assert.match(first.r.headers.get("cache-control") ?? "", /immutable/);
 });
 
-test("API reference page: dark-only with endpoint and client examples", async () => {
-  const r = await call("/", { headers: { accept: "text/html" } });
+const getDocs = () => call("/", { headers: { accept: "text/html" } });
+
+// Decode only the markup emitted by the static code highlighter.
+const snippetText = (html: string): string => html.replace(/<\/?span[^>]*>/g, "")
+  .replaceAll("&quot;", '"').replaceAll("&#39;", "'")
+  .replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+
+test("GET / serves linked docs to browsers and service metadata to API clients", async () => {
+  const r = await getDocs();
   assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-type") ?? "", /text\/html/);
+  assert.equal(r.headers.get("vary"), "Accept");
   const html = await r.text();
-  assert.match(html, /color-scheme:dark/);
-  assert.match(html, /name="theme-color" content="#0b0e13"/);
+  const { body } = await getJson<{ name: string; version: string }>("/");
+  assert.equal(body.name, "Nepali Calendar API");
+  assert.ok(html.includes("v" + body.version));
   assert.match(html, /class="skip-link"/);
-  assert.match(html, /<h1 id="page-title">API Reference<\/h1>/);
-  assert.match(html, /\/v1\/conversions/);
-  assert.match(html, /\/v1\/calendars/);
-  assert.match(html, /\/v1\/holidays/);
-  assert.match(html, /Date response/);
-  assert.match(html, /Errors &amp; caching/);
-  assert.match(html, /<h3 id="example-typescript-title">TypeScript<\/h3>/);
-  assert.match(html, /<h3 id="example-python-title">Python<\/h3>/);
-  assert.match(html, /<h3 id="example-go-title">Go<\/h3>/);
-  assert.match(html, /<h3 id="example-curl-title">curl<\/h3>/);
-  // Code stays hidden until its language button is clicked.
-  assert.equal((html.match(/<section class="example"[^>]*\bhidden\b/g) ?? []).length, 4);
-  assert.equal((html.match(/class="lang-tab"[^>]*aria-expanded="false"/g) ?? []).length, 4);
-  assert.match(html, /aria-controls="example-typescript"/);
-  assert.match(html, /aria-controls="example-python"/);
-  assert.match(html, /aria-controls="example-go"/);
-  assert.match(html, /aria-controls="example-curl"/);
-  // Syntax highlighting: keywords, strings, and JSON properties get token spans.
-  assert.match(html, /<span class="tok-k">const<\/span>/);
-  assert.match(html, /<span class="tok-k">import<\/span>/);
-  assert.match(html, /<span class="tok-p">&quot;bs&quot;<\/span>/);
-  assert.match(html, /<span class="tok-s">/);
-  assert.match(html, /prefers-reduced-motion/);
   assert.match(html, /:focus-visible/);
-  assert.doesNotMatch(html, /mini-calendar|Today in Nepal|Upcoming Holidays/);
-  // Go snippet's &conversion must be HTML-escaped in the served markup.
+  assert.match(html, /prefers-reduced-motion/);
+  assert.match(html, /<h1 [^>]*>Nepali Calendar API<\/h1>/);
+  for (const [, target] of html.matchAll(/href="#([^"]+)"/g)) {
+    assert.ok(html.includes(`id="${target}"`), `Missing anchor for #${target}`);
+  }
+  assert.match(html, /BS 1970–2090/);
+  assert.match(html, /April 13, 2027/);
+  assert.match(html, /400 OUT_OF_RANGE/);
+  assert.match(html, /If-None-Match/);
+});
+
+test("Quickstart shows runnable examples and the actual conversion response", async () => {
+  const html = await (await getDocs()).text();
+  const path = html.match(/class="example" data-path="([^"]+)"/)?.[1];
+  assert.ok(path);
+  assert.match(html, /aria-controls="example-javascript" aria-pressed="true"/);
+  assert.match(html, /<span class="tok-k">const<\/span>/);
+  assert.match(html, /<span class="tok-p">&quot;bs&quot;<\/span>/);
   assert.match(html, /&amp;conversion/);
+  for (const lang of ["javascript", "typescript", "python", "go", "curl"]) {
+    const sample = html.match(new RegExp(`id="example-${lang}"[^>]*><code[^>]*>(.*?)</code>`, "s"))?.[1];
+    assert.ok(sample, lang);
+    assert.ok(snippetText(sample).includes("https://api.test" + path), lang);
+    assert.ok(html.includes(`aria-controls="example-${lang}"`));
+  }
+  const response = html.match(/aria-label="JSON response"><code[^>]*>(.*?)<\/code>/s)?.[1];
+  assert.ok(response);
+  assert.deepEqual(JSON.parse(snippetText(response)), (await getJson(path)).body);
+});
+
+test("each endpoint example in the HTML works against the Worker", async () => {
+  const html = await (await getDocs()).text();
+  const forms = [...html.matchAll(/<form class="request" method="(get|post)">(.*?)<\/form>/gs)];
+  assert.equal(forms.length, 10);
+  for (const [, method, form] of forms) {
+    assert.ok(form);
+    const path = form.match(/name="path"[^>]*>(.*?)<\/textarea>/)?.[1];
+    assert.ok(path);
+    const payload = form.match(/name="body"[^>]*>(.*?)<\/textarea>/s)?.[1];
+    const { r, body } = await getJson<{ results?: ConversionItem[] }>(snippetText(path), {
+      method,
+      body: payload,
+      headers: payload ? { "content-type": "application/json" } : {},
+    });
+    assert.equal(r.status, 200, path);
+    if (method === "post") assert.ok(body.results?.every(item => item.ok));
+  }
 });
 
 test("CORS preflight and headers", async () => {

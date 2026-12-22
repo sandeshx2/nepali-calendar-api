@@ -260,10 +260,6 @@ const ENDPOINTS: readonly string[] = [
   "GET /health",
 ];
 
-function landingHtml(baseUrl: string): string {
-  return docsPage(baseUrl);
-}
-
 async function route(req: Request, url: URL): Promise<Response> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const seg: string[] = path.split("/").filter(Boolean);
@@ -283,7 +279,9 @@ async function route(req: Request, url: URL): Promise<Response> {
   if (path === "/") {
     methodGuard(["GET"]);
     if ((req.headers.get("accept") || "").includes("text/html")) {
-      return new Response(landingHtml(url.origin), { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60" } });
+      return new Response(docsPage(url.origin, VERSION), {
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=60", vary: "Accept" },
+      });
     }
     return respond(req, json({
       name: "Nepali Calendar API", version: VERSION, calendar: "Bikram Sambat (BS) <-> Gregorian (AD)",
