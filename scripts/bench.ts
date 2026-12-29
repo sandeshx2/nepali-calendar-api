@@ -35,7 +35,7 @@ const cases: BenchCase[] = [
     },
   },
   {
-    name: "GET /v1/calendars month handler",
+    name: "GET /v1/calendars month handler (warm)",
     budgetUsPerOp: 500,
     iterations: 2_000,
     run: async (i) => {
@@ -43,7 +43,16 @@ const cases: BenchCase[] = [
     },
   },
   {
-    name: "GET /v1/holidays handler",
+    name: "GET /v1/calendars month handler (rotating 240 months)",
+    budgetUsPerOp: 500,
+    iterations: 1920,
+    run: async (i) => {
+      const year = 2070 + Math.floor((i % 240) / 12);
+      await worker.fetch(new Request(`https://bench.test/v1/calendars/${year}/${1 + i % 12}`)).then((r) => r.text());
+    },
+  },
+  {
+    name: "GET /v1/holidays handler (warm)",
     budgetUsPerOp: 500,
     iterations: 2_000,
     run: async (i) => {

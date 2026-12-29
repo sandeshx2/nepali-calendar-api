@@ -210,3 +210,51 @@ test("CORS preflight and headers", async () => {
   assert.equal(r.status, 204);
   assert.equal(r.headers.get("access-control-allow-origin"), "*");
 });
+
+test("Kathmandu sunrise tithi agrees across date and month lookups", async () => {
+  const { body: month } = await getJson<CalendarBody>("/v1/calendars/2081/12");
+  for (const [day, number, nameEn, nameNe, pakshaEn, pakshaNe] of [
+    [13, 14, "Chaturdashi", "चतुर्दशी", "Shukla", "शुक्ल"],
+    [14, 15, "Purnima", "पूर्णिमा", "Shukla", "शुक्ल"],
+    [28, 14, "Chaturdashi", "चतुर्दशी", "Krishna", "कृष्ण"],
+    [29, 15, "Ausi", "औँसी", "Krishna", "कृष्ण"],
+  ] as const) {
+    const ad = `2025-03-${day}`;
+    const { body } = await getJson<ConvertBody>(`/v1/today?date=${ad}`);
+    assert.deepEqual(body.tithi, { number, nameEn, nameNe, pakshaEn, pakshaNe });
+    const converted = await getJson<ConvertBody>(`/v1/conversions?bs=${body.bs}`);
+    assert.deepEqual(converted.body.tithi, body.tithi);
+    if (day >= 28) assert.deepEqual(month.weeks.flat().find(cell => cell?.ad === ad)?.tithi, body.tithi);
+  }
+});
+
+test("cached calendars isolate variants and honor conditional requests", async () => {
+  const path = "/v1/calendars/2082/1";
+  const first = await getJson<CalendarBody>(path);
+  const headers = { "if-none-match": first.r.headers.get("etag")! };
+  assert.equal((await call(path, { headers })).status, 304);
+  const monday = await getJson<CalendarBody>(path + "?weekStart=1", { headers });
+  assert.equal(monday.r.status, 200);
+  assert.notDeepEqual(monday.body.weeks, first.body.weeks);
+  assert.deepEqual((await getJson(path)).body, first.body);
+  const holidays = "/v1/holidays/2082";
+  const full = await getJson<HolidaysPage>(holidays);
+  assert.ok(full.body.count > 1);
+  assert.equal((await getJson<HolidaysPage>(holidays + "?limit=1")).body.count, 1);
+  assert.equal((await call(holidays + "?type=invalid")).status, 400);
+  assert.deepEqual((await getJson(holidays)).body, full.body);
+});
+
+test("HTTP routes return the offline package results", async () => {
+  const api = await import("../src/package.ts");
+  const ad = "2025-03-29";
+  assert.deepEqual((await getJson("/v1/today?date=" + ad)).body, api.todayInNepal(ad));
+  assert.deepEqual((await getJson("/v1/date-shifts?ad=" + ad + "&days=2")).body, api.shiftDate({ ad }, 2));
+  const fromBs = "2082-01-01", toBs = "2082-01-11";
+  assert.deepEqual((await getJson(`/v1/date-differences?fromBs=${fromBs}&toBs=${toBs}`)).body,
+    { fromBs, toBs, ...api.dateDifference({ bs: fromBs }, { bs: toBs }) });
+  assert.deepEqual((await getJson("/v1/calendars/2082/1")).body, api.monthCalendar(2082, 1));
+  assert.deepEqual((await getJson("/v1/calendars/2082")).body, api.yearCalendar(2082));
+  const page = (await getJson<HolidaysPage>("/v1/holidays/2082")).body;
+  assert.deepEqual(page.holidays, api.holidaysForBsYear(2082).holidays);
+});

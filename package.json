@@ -1,8 +1,7 @@
 {
   "name": "nepali-calendar-api",
   "version": "1.0.0",
-  "description": "Fast, accurate Nepali (Bikram Sambat) calendar API on Cloudflare Workers: BS <-> AD conversion, month/year calendars, Nepal holidays and today's date in Asia/Kathmandu.",
-  "private": true,
+  "description": "Offline Bikram Sambat and Gregorian date conversion, Nepali calendars, tithi and holidays.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -13,11 +12,33 @@
     "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit",
     "bench": "node scripts/bench.ts",
-    "test": "node --test test/calendar.test.ts test/api.test.ts"
+    "test": "node --test test/*.test.ts",
+    "generate:tithi": "node scripts/generate-tithi.ts",
+    "build": "tsc -p tsconfig.package.json",
+    "bench:package": "node scripts/bench-package.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "astronomy-engine": "2.1.19",
     "typescript": "^5.9.0",
     "wrangler": "^4.0.0"
+  },
+  "files": [
+    "dist/*.js",
+    "dist/*.d.ts"
+  ],
+  "sideEffects": false,
+  "main": "./dist/package.js",
+  "types": "./dist/package.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/package.d.ts",
+      "import": "./dist/package.js",
+      "default": "./dist/package.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sandeshx2/nepali-calendar-api.git"
   }
 }

@@ -7,12 +7,12 @@
 // - Every error uses one shape: { error: { code, message, details? } } with UPPER_SNAKE codes.
 // - 400 = invalid client input, 404 = unknown route, 405 = wrong method, 413 = body too large, 500 = internal.
 import {
-  ApiError, convertAd, convertBs, daysInBsMonth, daysInBsYear, parseDateString,
-  bsToAdDays, daysFromCivil, civilFromDays, fmtAd, MONTHS_EN, MONTHS_NE, AD_MIN, AD_MAX, nowInNepal,
-  type DateDescription, type ApiErrorBody,
-} from "./calendar.ts";
-import { BS_MIN_YEAR, BS_MAX_YEAR, BS_PUBLISHED_MAX_YEAR, MONTH_LENGTHS } from "./bs-data.ts";
-import { holidaysForBsYear, type Holiday, type HolidayType, type HolidaysResult } from "./holidays.ts";
+  ApiError, convertAd, convertBs, parseDateString, AD_MIN, AD_MAX, nowInNepal,
+  BS_MIN_YEAR, BS_MAX_YEAR, BS_PUBLISHED_MAX_YEAR, holidaysForBsYear,
+  monthCalendar, yearCalendar, shiftDate, dateDifference, todayInNepal,
+  type DateDescription, type ApiErrorBody, type Holiday, type HolidayType, type HolidaysResult,
+} from "./package.ts";
+export type { CalendarCell, MonthCalendar, MonthInfo, YearCalendar } from "./package.ts";
 import { docsPage } from "./docs.ts";
 
 const VERSION = "1.0.0";
@@ -32,6 +32,18 @@ interface JsonResult {
   body: string;
   headers: Record<string, string>;
   status: number;
+}
+
+// Only deterministic, public data. Keep strings and headers, never a Response stream.
+// Evict in insertion order so unusual month/weekStart combinations stay bounded.
+const calendarResults = new Map<string, JsonResult>();
+function cachedCalendar(key: string, build: () => JsonResult): JsonResult {
+  const hit = calendarResults.get(key);
+  if (hit) return hit;
+  const result = build();
+  if (calendarResults.size >= 128) calendarResults.delete(calendarResults.keys().next().value!);
+  calendarResults.set(key, result);
+  return result;
 }
 
 function json(data: unknown, opts: { status?: number; maxAge?: number } = {}): JsonResult {
@@ -129,93 +141,6 @@ async function handleConversions(req: Request, url: URL): Promise<JsonResult> {
   return json(r, { maxAge: cacheFor(r.isProvisional) });
 }
 
-export interface CalendarCell {
-  day: number;
-  bs: string;
-  ad: string;
-  isSaturday: boolean;
-  holidays?: string[];
-}
-export interface MonthCalendar {
-  bsYear: number;
-  bsMonth: number;
-  monthEn: string;
-  monthNe: string;
-  daysInMonth: number;
-  weekStart: number;
-  startsAd: string;
-  endsAd: string;
-  isProvisional: boolean;
-  weeks: Array<Array<CalendarCell | null>>;
-}
-
-function monthCalendar(year: number, month: number, weekStart = 0): MonthCalendar {
-  const dim = daysInBsMonth(year, month);
-  const firstAdDays = bsToAdDays(year, month, 1);
-  const firstWd = (((firstAdDays + 4) % 7) + 7) % 7;
-  const holByBs = new Map<string, string[]>();
-  try {
-    for (const h of holidaysForBsYear(year).holidays) {
-      const existing = holByBs.get(h.bs);
-      if (existing) existing.push(h.name);
-      else holByBs.set(h.bs, [h.name]);
-    }
-  } catch { /* year already validated by daysInBsMonth above */ }
-  const cells: Array<CalendarCell | null> = [];
-  const pad = (firstWd - weekStart + 7) % 7;
-  for (let i = 0; i < pad; i++) cells.push(null);
-  for (let d = 1; d <= dim; d++) {
-    const adDays = firstAdDays + d - 1;
-    const bs = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-    const cell: CalendarCell = {
-      day: d, bs, ad: fmtAd(civilFromDays(adDays)),
-      isSaturday: (((adDays + 4) % 7) + 7) % 7 === 6,
-    };
-    const hs = holByBs.get(bs);
-    if (hs) cell.holidays = hs;
-    cells.push(cell);
-  }
-  while (cells.length % 7) cells.push(null);
-  const weeks: Array<Array<CalendarCell | null>> = [];
-  for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
-  return {
-    bsYear: year, bsMonth: month, monthEn: MONTHS_EN[month - 1]!, monthNe: MONTHS_NE[month - 1]!,
-    daysInMonth: dim, weekStart,
-    startsAd: fmtAd(civilFromDays(firstAdDays)), endsAd: fmtAd(civilFromDays(firstAdDays + dim - 1)),
-    isProvisional: year > BS_PUBLISHED_MAX_YEAR, weeks,
-  };
-}
-
-export interface MonthInfo {
-  month: number;
-  monthEn: string;
-  monthNe: string;
-  days: number;
-  startsAd: string;
-  endsAd: string;
-}
-export interface YearCalendar {
-  bsYear: number;
-  daysInYear: number;
-  isProvisional: boolean;
-  startsAd: string;
-  endsAd: string;
-  months: MonthInfo[];
-}
-
-function yearCalendar(year: number): YearCalendar {
-  const row = MONTH_LENGTHS[year - BS_MIN_YEAR];
-  if (row === undefined) throw new ApiError("OUT_OF_RANGE", `BS year must be ${BS_MIN_YEAR}-${BS_MAX_YEAR}, got ${year}`);
-  const months: MonthInfo[] = row.map((days, i) => {
-    const s = bsToAdDays(year, i + 1, 1);
-    return { month: i + 1, monthEn: MONTHS_EN[i]!, monthNe: MONTHS_NE[i]!, days, startsAd: fmtAd(civilFromDays(s)), endsAd: fmtAd(civilFromDays(s + days - 1)) };
-  });
-  return {
-    bsYear: year, daysInYear: daysInBsYear(year), isProvisional: year > BS_PUBLISHED_MAX_YEAR,
-    startsAd: months[0]!.startsAd, endsAd: months[11]!.endsAd, months,
-  };
-}
-
 export interface HolidaysPage extends HolidaysResult {
   holidays: Holiday[];
   pagination: { limit: number; offset: number; totalItems: number };
@@ -299,11 +224,9 @@ async function route(req: Request, url: URL): Promise<Response> {
 
   if (segAt(1) === "today") {
     methodGuard(["GET"]);
-    const q = url.searchParams;
-    if (q.has("date")) { const p = parseDateString(q.get("date"), "AD"); const r = convertAd(p.year, p.month, p.day); return respond(req, json({ ...r, npDateTime: null, timezone: "Asia/Kathmandu (UTC+05:45)" }, { maxAge: cacheFor(r.isProvisional) })); }
-    const npt = nowInNepal();
-    const r = convertAd(npt.ad.year, npt.ad.month, npt.ad.day);
-    return respond(req, json({ ...r, npDateTime: npt.dateTime, timezone: "Asia/Kathmandu (UTC+05:45)" }, { maxAge: 60 }));
+    const date = url.searchParams.get("date");
+    const result = todayInNepal(date ?? undefined);
+    return respond(req, json(result, { maxAge: date === null ? 60 : cacheFor(result.isProvisional) }));
   }
   if (segAt(1) === "conversions" && seg.length === 2) return respond(req, await handleConversions(req, url));
   if (segAt(1) === "dates" && seg.length === 4) {
@@ -322,56 +245,47 @@ async function route(req: Request, url: URL): Promise<Response> {
     const wsRaw = url.searchParams.get("weekStart");
     const weekStart = wsRaw === null ? 0 : intParam(wsRaw, "weekStart");
     if (weekStart < 0 || weekStart > 6) throw new ApiError("INVALID_PARAMETER", "weekStart must be 0 (Sunday) .. 6 (Saturday)", { parameter: "weekStart", received: weekStart });
-    if (seg.length === 3) { const y = yearCalendar(year); return respond(req, json(y, { maxAge: cacheFor(y.isProvisional) })); }
-    const c = monthCalendar(year, intParam(segAt(3), "month"), weekStart);
-    return respond(req, json(c, { maxAge: cacheFor(c.isProvisional) }));
+    const month = seg.length === 3 ? null : intParam(segAt(3), "month");
+    return respond(req, cachedCalendar(`calendar:${year}:${month}:${weekStart}`, () => {
+      const calendar = month === null ? yearCalendar(year) : monthCalendar(year, month, weekStart);
+      return json(calendar, { maxAge: cacheFor(calendar.isProvisional) });
+    }));
   }
   if (segAt(1) === "holidays" && (seg.length === 2 || seg.length === 3)) {
     methodGuard(["GET"]);
     let year: number;
     if (seg.length === 3) year = intParam(segAt(2), "year");
     else if (url.searchParams.has("year")) year = intParam(url.searchParams.get("year"), "year");
-    else { const npt = nowInNepal(); year = convertAd(npt.ad.year, npt.ad.month, npt.ad.day).bsDate.year; }
-    const { body, maxAge } = holidaysResponse(year, url.searchParams);
-    return respond(req, json(body, { maxAge }));
+    else year = todayInNepal().bsDate.year;
+    const q = url.searchParams;
+    const build = () => {
+      const { body, maxAge } = holidaysResponse(year, q);
+      return json(body, { maxAge });
+    };
+    if (q.has("type") || q.has("limit") || q.has("offset")) return respond(req, build());
+    return respond(req, cachedCalendar(`holidays:${year}`, build));
   }
   if (segAt(1) === "date-shifts") {
     methodGuard(["GET"]);
     const q = url.searchParams;
     const days = intParam(q.get("days"), "days");
-    if (Math.abs(days) > 100000) throw new ApiError("INVALID_PARAMETER", "days must be between -100000 and 100000", { parameter: "days", received: days });
-    let baseDays: number;
-    let input: Record<string, string>;
-    if (q.has("bs")) { const p = parseDateString(q.get("bs"), "BS"); baseDays = bsToAdDays(p.year, p.month, p.day); input = { bs: q.get("bs")! }; }
-    else if (q.has("ad")) { const p = parseDateString(q.get("ad"), "AD"); convertAd(p.year, p.month, p.day); baseDays = daysFromCivil(p.year, p.month, p.day); input = { ad: q.get("ad")! }; }
-    else throw new ApiError("MISSING_PARAMETER", "Provide ?bs=YYYY-MM-DD or ?ad=YYYY-MM-DD, plus ?days=N", { oneOf: ["bs", "ad"], parameter: "days" });
-    const ad = civilFromDays(baseDays + days);
-    const r = convertAd(ad.year, ad.month, ad.day);
-    return respond(req, json({ input, daysAdded: days, result: r }, { maxAge: cacheFor(r.isProvisional) }));
+    const input = q.has("bs") ? { bs: q.get("bs")! } : q.has("ad") ? { ad: q.get("ad")! } : null;
+    if (!input) throw new ApiError("MISSING_PARAMETER", "Provide ?bs=YYYY-MM-DD or ?ad=YYYY-MM-DD, plus ?days=N", { oneOf: ["bs", "ad"], parameter: "days" });
+    const shifted = shiftDate(input, days);
+    return respond(req, json(shifted, { maxAge: cacheFor(shifted.result.isProvisional) }));
   }
   if (segAt(1) === "date-differences") {
     methodGuard(["GET"]);
     const q = url.searchParams;
-    let from: number;
-    let to: number;
-    let label: Record<string, string>;
     if (q.has("fromBs") && q.has("toBs")) {
-      const a = parseDateString(q.get("fromBs"), "BS");
-      const b = parseDateString(q.get("toBs"), "BS");
-      from = bsToAdDays(a.year, a.month, a.day);
-      to = bsToAdDays(b.year, b.month, b.day);
-      label = { fromBs: q.get("fromBs")!, toBs: q.get("toBs")! };
-    } else if (q.has("fromAd") && q.has("toAd")) {
-      const a = parseDateString(q.get("fromAd"), "AD");
-      const b = parseDateString(q.get("toAd"), "AD");
-      convertAd(a.year, a.month, a.day);
-      convertAd(b.year, b.month, b.day);
-      from = daysFromCivil(a.year, a.month, a.day);
-      to = daysFromCivil(b.year, b.month, b.day);
-      label = { fromAd: q.get("fromAd")!, toAd: q.get("toAd")! };
-    } else throw new ApiError("MISSING_PARAMETER", "Provide ?fromBs=&toBs= or ?fromAd=&toAd=", { oneOf: ["fromBs+toBs", "fromAd+toAd"] });
-    const days = to - from;
-    return respond(req, json({ ...label, days, weeks: Math.trunc(days / 7), remainderDays: days - Math.trunc(days / 7) * 7 }, { maxAge: DAY }));
+      const fromBs = q.get("fromBs")!, toBs = q.get("toBs")!;
+      return respond(req, json({ fromBs, toBs, ...dateDifference({ bs: fromBs }, { bs: toBs }) }, { maxAge: DAY }));
+    }
+    if (q.has("fromAd") && q.has("toAd")) {
+      const fromAd = q.get("fromAd")!, toAd = q.get("toAd")!;
+      return respond(req, json({ fromAd, toAd, ...dateDifference({ ad: fromAd }, { ad: toAd }) }, { maxAge: DAY }));
+    }
+    throw new ApiError("MISSING_PARAMETER", "Provide ?fromBs=&toBs= or ?fromAd=&toAd=", { oneOf: ["fromBs+toBs", "fromAd+toAd"] });
   }
   throw notFound(path);
 }

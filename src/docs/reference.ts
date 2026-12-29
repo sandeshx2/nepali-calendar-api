@@ -46,7 +46,7 @@ export const endpoints: Endpoint[] = [
   },
   {
     id: "month", title: "Month Calendar", path: "/v1/calendars/2082/1?weekStart=0",
-    description: 'Build a calendar grid from <code translate="no">weeks</code>. Each row has 7 entries. Days outside the month are <code translate="no">null</code>. Each date has a Saturday flag and, when applicable, holiday names.',
+    description: 'Build a calendar grid from <code translate="no">weeks</code>. Each row has 7 entries. Days outside the month are <code translate="no">null</code>. Each date has a tithi at Kathmandu sunrise, a Saturday flag and, when applicable, holiday names.',
     parameters: [
       ["/v1/calendars/{bsYear}/{bsMonth}", "Use a BS year and month number from 1 (Baishakh) to 12 (Chaitra)."],
       ["weekStart", "Optional first weekday. Use 0 for Sunday (default), 1 for Monday, through 6 for Saturday."],

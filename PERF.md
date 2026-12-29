@@ -49,3 +49,9 @@ In-process (same code via the fetch handler):
 | `POST /v1/conversions` batch=200 | < 10 ms/req | ~0.8 ms |
 
 Other budgets: bundle < 50 KiB gzipped (`pnpm wrangler deploy --dry-run`, currently ~11 KiB); live API p95 < 200 ms (observed < 80 ms). If a budget fires, return to Step 1 and re-baseline before changing code — and record the attempt above, kept or reverted.
+
+## Serialized calendar cache with tithi data
+
+Node 24.22.0, five trials per case, median handler time including response reads. Repeated month requests fell from 73.8 to 27.1 µs and unfiltered holiday requests from 38.1 to 21.7 µs. Rotating through 240 months to exceed the cache took 67.2 µs per request. The Worker dry run produced a 37.26 KiB gzipped bundle.
+
+Each Worker isolate retains up to 128 calendar and holiday results in insertion order. Entries contain serialized JSON and headers. Filtered and paginated holidays bypass the cache. New isolates start empty. These local measurements exclude network and Worker startup time.

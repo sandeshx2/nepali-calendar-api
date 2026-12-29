@@ -1,0 +1,51 @@
+name: Calendar package
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck && pnpm test
+      - name: Check committed browser and Git package
+        run: |
+          rm -rf dist
+          pnpm build
+          test -z "$(git status --porcelain -- dist)" || { git status --short -- dist; exit 1; }
+          node --input-type=module -e 'import {convertBs} from "nepali-calendar-api"; if (convertBs(2082,1,1).ad !== "2025-04-14") process.exit(1)'
+      - run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: '*.tgz'
+  release:
+    needs: verify
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: package
+      - name: Release the matching version on GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes ./*.tgz

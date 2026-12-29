@@ -99,6 +99,11 @@ button,.langs,.toolbar,.feedback{display:none!important}
       ${heading("quickstart", "rocket", "Quickstart")}
       <p>Send <code translate="no">2082-01-01</code> BS to <code translate="no">/v1/conversions</code> and read the Gregorian date from <code translate="no">ad</code>.</p>
       ${quickstart(baseUrl)}
+      <h3>Offline JavaScript and TypeScript</h3>
+      <p>Install the same calendar functions from GitHub to run them locally. Python, Go and other HTTP clients can use the examples above without installing a package.</p>
+      <div class="editor"><pre tabindex="0"><code translate="no">npm install github:sandeshx2/nepali-calendar-api#v${version}</code></pre></div>
+      <div class="editor"><pre tabindex="0"><code translate="no">${highlight('import { convertBs } from "nepali-calendar-api";\nconsole.log(convertBs(2082, 1, 1).ad); // "2025-04-14"', "typescript")}</code></pre></div>
+      <p><a href="https://github.com/sandeshx2/nepali-calendar-api#install-from-github">Package and browser examples</a></p>
     </section>
 
     <section id="basics">
@@ -120,6 +125,7 @@ button,.langs,.toolbar,.feedback{display:none!important}
         ["bs, ad", 'The same day in both calendars, formatted as <code translate="no">YYYY-MM-DD</code>.'],
         ["bsDate", 'Numeric year, month and day with English and Nepali month names in <code translate="no">monthEn</code> and <code translate="no">monthNe</code>.'],
         ["weekday", 'Sunday is 0 and Saturday is 6. Use <code translate="no">weekdayEn</code> and <code translate="no">weekdayNe</code> for the names.'],
+        ["tithi", "Lunar day at Kathmandu sunrise. Includes number (1–15), nameEn, nameNe, pakshaEn and pakshaNe. Day 15 is Purnima in Shukla and Ausi in Krishna."],
         ["formattedEn, formattedNe", 'BS date in English and Nepali, such as “1 Baishakh 2082” and <span lang="ne">“१ वैशाख २०८२”</span>.'],
         ["isSaturday", "True when the date falls on Saturday."],
         ["isProvisional", `True for conversions after BS ${BS_PUBLISHED_MAX_YEAR}. The published calendar may change these dates.`],

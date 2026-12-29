@@ -1,3 +1,4 @@
+import { TITHIS } from "./tithi-data.ts";
 // Pure-integer BS <-> AD conversion. No Date parsing on the hot path: every date is a
 // day count, so results are identical in every timezone and cost O(log n).
 import { BS_MIN_YEAR, BS_MAX_YEAR, BS_PUBLISHED_MAX_YEAR, MONTH_LENGTHS } from "./bs-data.ts";
@@ -15,7 +16,28 @@ export interface CalendarDate {
 export type BsDate = CalendarDate;
 export type AdDate = CalendarDate;
 
+
+const tithiNames = [
+  ["Pratipada", "प्रतिपदा"], ["Dwitiya", "द्वितीया"], ["Tritiya", "तृतीया"],
+  ["Chaturthi", "चतुर्थी"], ["Panchami", "पञ्चमी"], ["Shashthi", "षष्ठी"],
+  ["Saptami", "सप्तमी"], ["Ashtami", "अष्टमी"], ["Navami", "नवमी"],
+  ["Dashami", "दशमी"], ["Ekadashi", "एकादशी"], ["Dwadashi", "द्वादशी"],
+  ["Trayodashi", "त्रयोदशी"], ["Chaturdashi", "चतुर्दशी"], ["Purnima", "पूर्णिमा"],
+  ["Ausi", "औँसी"],
+] as const;
+
+export function tithiAtSunrise(adDays: number) {
+  const index = parseInt(TITHIS[adDays - ANCHOR_AD_DAYS]!, 30);
+  const [nameEn, nameNe] = tithiNames[index === 29 ? 15 : index % 15]!;
+  return {
+    number: index % 15 + 1, nameEn, nameNe,
+    pakshaEn: index < 15 ? "Shukla" : "Krishna",
+    pakshaNe: index < 15 ? "शुक्ल" : "कृष्ण",
+  };
+}
+
 export interface DateDescription {
+  tithi: ReturnType<typeof tithiAtSunrise>;
   bs: string;
   bsDate: { year: number; month: number; day: number; monthEn: string; monthNe: string };
   ad: string;
@@ -63,11 +85,18 @@ export function civilFromDays(zIn: number): AdDate {
 // Precomputed at module load (121 years, negligible) and frozen in the isolate.
 const YEAR_STARTS: number[] = [];
 const YEAR_LENGTHS: number[] = [];
+const MONTH_STARTS: number[] = [];
+let dayCount = 0;
 for (const months of MONTH_LENGTHS) {
-  YEAR_STARTS.push(YEAR_LENGTHS.reduce((a, b) => a + b, 0));
-  YEAR_LENGTHS.push(months.reduce((a, b) => a + b, 0));
+  const start = dayCount;
+  YEAR_STARTS.push(start);
+  for (const length of months) {
+    MONTH_STARTS.push(dayCount);
+    dayCount += length;
+  }
+  YEAR_LENGTHS.push(dayCount - start);
 }
-export const TOTAL_DAYS: number = YEAR_STARTS[YEAR_STARTS.length - 1]! + YEAR_LENGTHS[YEAR_LENGTHS.length - 1]!;
+export const TOTAL_DAYS = dayCount;
 export const ANCHOR_AD_DAYS: number = daysFromCivil(1913, 4, 13); // BS 1970-01-01
 export const AD_MIN = "1913-04-13";
 export const AD_MAX: string = fmtAd(civilFromDays(ANCHOR_AD_DAYS + TOTAL_DAYS - 1));
@@ -122,12 +151,7 @@ function assertAd(y: number, m: number, d: number): void {
 
 export function bsToDayNumber(y: number, m: number, d: number): number {
   assertBs(y, m, d);
-  const start = YEAR_STARTS[y - BS_MIN_YEAR];
-  if (start === undefined) throw new ApiError("OUT_OF_RANGE", `BS year must be ${BS_MIN_YEAR}-${BS_MAX_YEAR}, got ${y}`);
-  let n = start + d - 1;
-  const months = monthLengthsFor(y);
-  for (let i = 0; i < m - 1; i++) n += months[i]!;
-  return n;
+  return MONTH_STARTS[(y - BS_MIN_YEAR) * 12 + m - 1]! + d - 1;
 }
 export function dayNumberToBs(n: number): BsDate {
   const lastRow = MONTH_LENGTHS[MONTH_LENGTHS.length - 1]!;
@@ -161,6 +185,9 @@ export function parseDateString(s: unknown, kind: "BS" | "AD"): CalendarDate {
 }
 export const toNepaliDigits = (s: string | number): string => String(s).replace(/[0-9]/g, (c) => "०१२३४५६७८९"[Number(c)]!);
 
+const nepaliDays = Array.from({ length: 33 }, (_, day) => toNepaliDigits(day));
+const nepaliYears = MONTH_LENGTHS.map((_, i) => toNepaliDigits(BS_MIN_YEAR + i));
+
 export function describeBs(bs: BsDate, adDays: number): DateDescription {
   const wd = weekdayOfAdDays(adDays);
   const monthEn = MONTHS_EN[bs.month - 1]!;
@@ -169,11 +196,12 @@ export function describeBs(bs: BsDate, adDays: number): DateDescription {
     bs: fmtBs(bs),
     bsDate: { year: bs.year, month: bs.month, day: bs.day, monthEn, monthNe },
     ad: fmtAd(civilFromDays(adDays)),
+    tithi: tithiAtSunrise(adDays),
     weekday: wd,
     weekdayEn: WEEKDAYS_EN[wd]!,
     weekdayNe: WEEKDAYS_NE[wd]!,
     formattedEn: `${bs.day} ${monthEn} ${bs.year}`,
-    formattedNe: `${toNepaliDigits(bs.day)} ${monthNe} ${toNepaliDigits(bs.year)}`,
+    formattedNe: `${nepaliDays[bs.day]} ${monthNe} ${nepaliYears[bs.year - BS_MIN_YEAR]}`,
     isSaturday: wd === 6,
     isProvisional: bs.year > BS_PUBLISHED_MAX_YEAR,
   };
