@@ -27,16 +27,17 @@ function link(id: string, glyph: Icon, label: string): string {
 
 function navigation(): string {
   return `<nav aria-label="Documentation">
-    <div class="group">Getting Started</div>
+    <div class="group">Getting started</div>
     ${link("overview", "book", "Overview")}
-    ${link("quickstart", "rocket", "Quickstart")}
-    ${link("basics", "layers", "API Basics")}
-    <div class="group">API Reference</div>
+    ${link("quickstart", "rocket", "Convert a date")}
+    ${link("basics", "layers", "Date format and range")}
+    <div class="group">Endpoints</div>
     ${endpoints.map(entry => `<a href="#${entry.id}">${method(entry)}${entry.title}</a>`).join("")}
-    <div class="group">Resources</div>
-    ${link("response", "code", "Response Fields")}
-    ${link("errors", "warning", "Error Handling")}
+    <div class="group">Reference</div>
+    ${link("response", "code", "Date fields")}
+    ${link("errors", "warning", "Errors")}
     ${link("caching", "database", "Caching")}
+    ${link("offline", "terminal", "Offline package")}
   </nav>`;
 }
 
@@ -51,7 +52,7 @@ export function docsPage(baseUrl: string, version: string): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#ffffff">
-<meta name="description" content="Try the Nepali Calendar API. Convert Bikram Sambat and Gregorian dates, get monthly calendars, look up holidays and calculate date differences.">
+<meta name="description" content="Convert Bikram Sambat and Gregorian dates, build Nepali calendars, and look up tithi and holidays. Try the API or use the offline JavaScript package.">
 <title>Nepali Calendar API Documentation</title>
 <link rel="icon" href="data:image/svg+xml,${encodeURIComponent(logo)}">
 <script>try { if (localStorage.getItem("docs-theme") === "dark") document.documentElement.dataset.theme = "dark" } catch {}</script>
@@ -81,7 +82,7 @@ button,.langs,.toolbar,.feedback{display:none!important}
       <div class="hero">
         ${landscape}
         <h1 id="page-title" translate="no">Nepali Calendar API</h1>
-        <p>Convert between Bikram Sambat (BS) and Gregorian (AD) dates, get calendars, and find holidays in Nepal.</p>
+        <p>Convert dates between Bikram Sambat (BS) and Gregorian (AD). Look up the tithi and holidays for a day or a month.</p>
         <div class="facts">
           <span>${icon("key", 16)}No API key</span>
           <span>${icon("code", 16)}JSON responses</span>
@@ -96,65 +97,72 @@ button,.langs,.toolbar,.feedback{display:none!important}
     </section>
 
     <section id="quickstart">
-      ${heading("quickstart", "rocket", "Quickstart")}
-      <p>Send <code translate="no">2082-01-01</code> BS to <code translate="no">/v1/conversions</code> and read the Gregorian date from <code translate="no">ad</code>.</p>
+      ${heading("quickstart", "rocket", "Convert a date")}
+      <p>Select <strong>Run</strong> to convert Nepali New Year (2082-01-01 BS). The <code translate="no">ad</code> field gives the Gregorian date, <code translate="no">2025-04-14</code>.</p>
       ${quickstart(baseUrl)}
-      <h3>Offline JavaScript and TypeScript</h3>
-      <p>Install the same calendar functions from GitHub to run them locally. Python, Go and other HTTP clients can use the examples above without installing a package.</p>
-      <div class="editor"><pre tabindex="0"><code translate="no">npm install github:sandeshx2/nepali-calendar-api#v${version}</code></pre></div>
-      <div class="editor"><pre tabindex="0"><code translate="no">${highlight('import { convertBs } from "nepali-calendar-api";\nconsole.log(convertBs(2082, 1, 1).ad); // "2025-04-14"', "typescript")}</code></pre></div>
-      <p><a href="https://github.com/sandeshx2/nepali-calendar-api#install-from-github">Package and browser examples</a></p>
+      <p><a href="#conversions">Convert back to BS</a> or <a href="#offline">use the offline JavaScript package</a>.</p>
     </section>
 
     <section id="basics">
-      ${heading("basics", "layers", "API Basics")}
-      <p>Use the base URL above with any path below. You can edit a request and select <strong>Run</strong> to see the JSON response.</p>
+      ${heading("basics", "layers", "Date format and range")}
       ${fields([
-        ["Dates", 'Use <code translate="no">YYYY-MM-DD</code> with two digits for the month and day. Use <code translate="no">bs</code> for Bikram Sambat or <code translate="no">ad</code> for Gregorian.'],
-        ["Supported range", `BS ${BS_MIN_YEAR}–${BS_MAX_YEAR} covers AD ${AD_MIN} to ${AD_MAX}. Years after BS ${BS_PUBLISHED_MAX_YEAR} are projections. Check <code translate="no">isProvisional</code> before relying on those dates.`],
-        ["Browser access", "You can call the API from any origin without signing in. Use GET for lookups and POST for JSON conversions."],
+        ["YYYY-MM-DD", 'Use two digits for the month and day, as in <code translate="no">bs=2082-01-01</code> or <code translate="no">ad=2025-04-14</code>.'],
+        ["Supported dates", `BS ${BS_MIN_YEAR}–${BS_MAX_YEAR} covers ${AD_MIN} through ${AD_MAX} AD.`],
+        ["Provisional dates", `Dates from BS ${BS_PUBLISHED_MAX_YEAR + 1} onward are estimates. Look for <code translate="no">isProvisional: true</code> in conversions and calendars.`],
       ])}
     </section>
 
     ${endpoints.map(endpoint).join("\n")}
 
     <section id="response">
-      ${heading("response", "code", "Response Fields")}
-      <p>A single conversion returns both calendars. See the <a href="#quickstart">Quickstart response</a> for a complete example.</p>
+      ${heading("response", "code", "Date fields")}
+      <p>Look for these fields in a <a href="#quickstart">conversion</a>, in <a href="#today">today’s date</a>, or under <code translate="no">result</code> when you <a href="#date-shifts">add or subtract days</a>.</p>
       ${fields([
-        ["bs, ad", 'The same day in both calendars, formatted as <code translate="no">YYYY-MM-DD</code>.'],
-        ["bsDate", 'Numeric year, month and day with English and Nepali month names in <code translate="no">monthEn</code> and <code translate="no">monthNe</code>.'],
-        ["weekday", 'Sunday is 0 and Saturday is 6. Use <code translate="no">weekdayEn</code> and <code translate="no">weekdayNe</code> for the names.'],
-        ["tithi", "Lunar day at Kathmandu sunrise. Includes number (1–15), nameEn, nameNe, pakshaEn and pakshaNe. Day 15 is Purnima in Shukla and Ausi in Krishna."],
-        ["formattedEn, formattedNe", 'BS date in English and Nepali, such as “1 Baishakh 2082” and <span lang="ne">“१ वैशाख २०८२”</span>.'],
-        ["isSaturday", "True when the date falls on Saturday."],
-        ["isProvisional", `True for conversions after BS ${BS_PUBLISHED_MAX_YEAR}. The published calendar may change these dates.`],
+        ["bs, ad", 'The same day in both calendars, in <code translate="no">YYYY-MM-DD</code> format.'],
+        ["bsDate", 'BS year, month and day as numbers, plus the month names in <code translate="no">monthEn</code> and <code translate="no">monthNe</code>.'],
+        ["formattedEn, formattedNe", 'The BS date in English and Nepali, such as “1 Baishakh 2082” and <span lang="ne">“१ वैशाख २०८२”</span>.'],
+        ["weekday", 'A number from 0 (Sunday) to 6 (Saturday). Use <code translate="no">weekdayEn</code> or <code translate="no">weekdayNe</code> for the name.'],
+        ["isSaturday", 'True when <code translate="no">weekday</code> is 6.'],
+        ["isProvisional", `True for <a href="#basics">estimated dates</a> from BS ${BS_PUBLISHED_MAX_YEAR + 1} onward.`],
+        ["tithi", 'The lunar day at sunrise in Kathmandu. You can also find it in each date cell of a <a href="#month">month grid</a>.'],
       ])}
+      <h3 id="tithi">Tithi at sunrise</h3>
+      <p>Each half of the lunar month (paksha) has 15 tithis. When <code translate="no">number</code> is 15, the name depends on <code translate="no">pakshaEn</code>. Shukla ends with Purnima and Krishna ends with Ausi. Use <code translate="no">nameNe</code> and <code translate="no">pakshaNe</code> for the Nepali names.</p>
+      <p>For <a href="/v1/conversions?ad=2025-03-29">March 29, 2025</a>, <code translate="no">nameEn</code> stays Ausi (<span lang="ne">औँसी</span>) all day. A published panchang may differ if the tithi changes near sunrise.</p>
     </section>
 
     <section id="errors">
-      ${heading("errors", "warning", "Error Handling")}
-      <p>Check the HTTP status, then use <code translate="no">error.code</code> to handle the failure. For example, sending <code translate="no">?ad=2025-02-29</code> returns HTTP 400. The <code translate="no">details</code> field is optional.</p>
+      ${heading("errors", "warning", "Errors")}
+      <p>Handle failures by <code translate="no">error.code</code>. Read <code translate="no">error.message</code> for the reason. Some errors include <code translate="no">error.details</code>.</p>
+      <p>For example, <a href="/v1/conversions?ad=2025-02-29">February 29, 2025</a> returns HTTP 400 because 2025 was not a leap year.</p>
       <pre class="editor" tabindex="0" aria-label="Example error response"><code translate="no">${highlight(JSON.stringify(errorExample, null, 2), "json")}</code></pre>
       ${fields([
         ["400 INVALID_DATE", "Check the date format and number of days in the month."],
         ["400 OUT_OF_RANGE", 'Choose a date within the <a href="#basics">supported range</a>.'],
-        ["400 MISSING_PARAMETER", "Include all required fields. For differences, send both dates in the same calendar."],
-        ["400 INVALID_PARAMETER", "Check the parameter type, spelling and allowed values."],
+        ["400 MISSING_PARAMETER", 'Supply the missing field. For a <a href="#date-differences">date difference</a>, use a matching pair of BS or AD dates.'],
+        ["400 INVALID_PARAMETER", "Check the parameter’s type and allowed values."],
         ["400 INVALID_JSON", "Send valid JSON with double quotes and no trailing commas."],
-        ["400 INVALID_REQUEST", "Send at least 1 and at most 200 dates per batch."],
+        ["400 INVALID_REQUEST", "Send 1–200 dates per batch."],
         ["404 NOT_FOUND", 'Check the path and the <code translate="no">/v1</code> prefix.'],
         ["405 METHOD_NOT_ALLOWED", 'Use a method listed in the <code translate="no">Allow</code> response header.'],
-        ["413 PAYLOAD_TOO_LARGE", "Split the body into requests of at most 64&nbsp;KiB each."],
-        ["500 INTERNAL_ERROR", 'Retry later. If the problem persists, check <a href="#health">service health</a>.'],
+        ["413 PAYLOAD_TOO_LARGE", "Limit each request body to 64&nbsp;KiB."],
+        ["500 INTERNAL_ERROR", 'Check <a href="#health">service health</a> and try again later.'],
       ])}
     </section>
     <section id="caching">
       ${heading("caching", "database", "Caching")}
-      <p>Follow the <code translate="no">Cache-Control</code> header for each response. For example, today’s date stays fresh for 60 seconds. A single conversion stays fresh for 24 hours for published dates or 1 hour for provisional dates.</p>
-      <p>To revalidate a cached response, send its <code translate="no">ETag</code> in the <code translate="no">If-None-Match</code> header. If the API returns <code translate="no">304 Not Modified</code>, reuse your saved body.</p>
+      <p>Check <code translate="no">Cache-Control</code> for how long to keep a response. Cache today’s date for 60 seconds. For a single conversion, cache published dates for 24 hours and provisional dates for 1 hour.</p>
+      <p>To check for changes, send the previous <code translate="no">ETag</code> in the <code translate="no">If-None-Match</code> header. On <code translate="no">304 Not Modified</code>, reuse the saved response.</p>
     </section>
-    <footer><a href="#overview">Back to Overview ↑</a><a href="/health">Service Health ${icon("arrow", 14)}</a></footer>
+    <section id="offline">
+      ${heading("offline", "terminal", "Offline package")}
+      <p>Install the JavaScript package from GitHub. It includes TypeScript types and the calendar data, so you can convert dates without a network connection.</p>
+      <pre class="editor" tabindex="0"><code translate="no">npm install github:sandeshx2/nepali-calendar-api#v${version}</code></pre>
+      <p>Pass the year, month and day as numbers. Months start at 1.</p>
+      <pre class="editor" tabindex="0"><code translate="no">${highlight('import { convertBs, convertAd } from "nepali-calendar-api";\n\nconsole.log(convertBs(2082, 1, 1).ad);   // "2025-04-14"\nconsole.log(convertAd(2025, 4, 14).bs);  // "2082-01-01"', "typescript")}</code></pre>
+      <p>See the <a href="https://github.com/sandeshx2/nepali-calendar-api#install-from-github">README</a> for browser imports and more examples.</p>
+    </section>
+    <footer><a href="#overview">Back to top ↑</a><a href="/health">Service health ${icon("arrow", 14)}</a></footer>
   </main>
 </div>
 <dialog id="navigation" aria-label="Navigation">

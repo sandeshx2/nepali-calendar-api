@@ -1,57 +1,41 @@
-# Performance ledger
+# Performance tests
 
-Measured with the workflow in the performance-optimization skill: baseline → identify → fix one thing → re-measure the same way → guard. Numbers below are from this machine (Node 22, `wrangler dev`/live workers.dev); re-run `pnpm bench` for the synthetic gate.
+Run `pnpm bench` to check the calendar functions and HTTP handlers. The [benchmark](scripts/bench.ts) warms up each operation, runs five trials and fails if the median exceeds the limit. It runs in Node.js, so the times exclude network delays and Worker startup.
 
-## Baseline (before any optimization work)
+| Operation | Median on Node.js 24.22.0 | Limit |
+| --- | ---: | ---: |
+| Convert a BS date and serialize the result | 1.8 µs | 20 µs |
+| Read and serialize a cached holiday list | 4.8 µs | 50 µs |
+| Convert one date over HTTP | 17.8 µs | 300 µs |
+| Get a cached month | 26.8 µs | 500 µs |
+| Cycle through 240 months | 66.0 µs | 500 µs |
+| Get a cached holiday list over HTTP | 22.0 µs | 500 µs |
+| Convert 200 dates in one request | 0.88 ms | 10 ms |
 
-Live, fresh TLS connection per request, n=25 per endpoint, cache-busting URLs:
+If a check fails, repeat it on the same machine and Node.js version before changing the code or the limit.
 
-| Endpoint | Median | p95 | Payload |
-| --- | --- | --- | --- |
-| `GET /v1/conversions` | 65.5 ms | 77.7 ms | ~315 B |
-| `GET /v1/today` | 62.9 ms | 73.9 ms | ~410 B |
-| `GET /v1/calendars/{y}/{m}` | 62.1 ms | 72.0 ms | ~2,357 B |
-| `GET /v1/holidays/{y}` | 64.4 ms | 69.1 ms | ~2,401 B |
-| `GET /health` | 57.7 ms | 71.9 ms | ~66 B |
+Run `pnpm bench:package` to compare the offline functions. In five trials of 300,000 calls each, the median was 16.6 ms for `bsToAd` and 52.5 ms for `convertBs`. Use `bsToAd` if you need only the year, month and day.
 
-In-process (same code via the fetch handler):
+## Caching
 
-| Operation | Baseline |
-| --- | --- |
-| `convertBs` (pure) | ~2.5 µs/op |
-| `holidaysForBsYear(y)` | ~33 µs/op |
-| `GET /v1/calendars` month handler | ~88 µs/op |
-| `GET /v1/holidays` handler | ~89 µs/op |
-| `POST /v1/conversions` batch of 200 | ~0.83 ms/req |
+The Worker keeps one holiday list per BS year, up to 121 lists. In the original Node.js 22 tests, caching these lists cut the median time for a month request from 88 to 45 µs and a holiday request from 89 to 46 µs.
 
-**Bottleneck identified:** network connection setup + RTT. Response time is identical for a 66-byte and a 2,401-byte payload, and compute is ≤ 0.5% of end-to-end latency. Edge Brotli compression is already active (2,357 B → 530 B on the wire for a month calendar). Bundle: 44 KiB upload / 10.9 KiB gzip, 1 ms startup.
+Each Worker instance also keeps up to 128 calendar and holiday responses as JSON and headers. New instances start empty. The oldest entry drops out first. Requests with holiday filters or pagination skip this cache.
 
-## Attempts ledger
+With tithi data included, caching the JSON cut repeated month requests from 73.8 to 27.1 µs and holiday requests from 38.1 to 21.7 µs in the original Node.js 24 tests. The 240-month test exceeds the cache capacity.
 
-| Idea | Baseline → Result | Verdict | Why |
-| --- | --- | --- | --- |
-| Memoize `holidaysForBsYear` per BS year (bounded `Map`, ≤121 entries, data immutable at runtime) | calendars handler 88 µs → ~45 µs median (5 runs); holidays handler 89 µs → ~46 µs; `holidaysForBsYear` 33 µs → ~6 µs. Live latency unchanged (within noise, as expected — compute is <0.5% of it) | **kept** | ~2× CPU reduction on the heaviest endpoints; tests green; memory bounded by supported range. Win is CPU-quota headroom, not user latency |
-| Manual gzip/Brotli inside the Worker | Calendar payload already 2,357 B → 530 B via edge `content-encoding: br` | rejected (not attempted) | Edge already compresses; in-Worker compression would add CPU to save transfer that is already saved |
-| Trim response fields to shrink payloads | 66 B (`/health`) and 2,401 B (holidays) have the same median latency | rejected | Payload size is not the bottleneck at these sizes; trimming would break the API contract for no measurable gain |
-| Cloudflare Cache API for responses | Compute per request is 0.03–0.09 ms; repeat clients already get `immutable` cache headers + ETag/304 | rejected (not attempted) | `workers.dev` has no zone cache to use, and caching an already-microsecond computation buys nothing |
+## Live requests
 
-## Guard (regression budgets)
+The original test used 25 requests per endpoint on `workers.dev`, each with a new TLS connection and a unique URL. These figures predate the addition of tithi data.
 
-`pnpm bench` ([scripts/bench.ts](scripts/bench.ts)) runs each operation 5× after warm-up and compares the **median** trial to a generous budget (catch order-of-magnitude regressions, not noise):
+| Endpoint | Median | 95th percentile | Response size |
+| --- | ---: | ---: | ---: |
+| `GET /v1/conversions` | 65.5 ms | 77.7 ms | 315 B |
+| `GET /v1/today` | 62.9 ms | 73.9 ms | 410 B |
+| `GET /v1/calendars/{year}/{month}` | 62.1 ms | 72.0 ms | 2,357 B |
+| `GET /v1/holidays/{year}` | 64.4 ms | 69.1 ms | 2,401 B |
+| `GET /health` | 57.7 ms | 71.9 ms | 66 B |
 
-| Operation | Budget (median) | Observed |
-| --- | --- | --- |
-| `convertBs` | < 20 µs/op | ~2 µs |
-| `holidaysForBsYear` (memoized) | < 50 µs/op | ~4–6 µs |
-| `GET /v1/conversions` handler | < 300 µs/op | ~16–36 µs |
-| `GET /v1/calendars` month handler | < 500 µs/op | ~38–46 µs |
-| `GET /v1/holidays` handler | < 500 µs/op | ~44–54 µs |
-| `POST /v1/conversions` batch=200 | < 10 ms/req | ~0.8 ms |
+Most of the time went into the connection and network round trip. Caching holiday lists reduced CPU time without a measurable change in live latency. Cloudflare’s Brotli compression reduced the month response to 530 bytes on the wire.
 
-Other budgets: bundle < 50 KiB gzipped (`pnpm wrangler deploy --dry-run`, currently ~11 KiB); live API p95 < 200 ms (observed < 80 ms). If a budget fires, return to Step 1 and re-baseline before changing code — and record the attempt above, kept or reverted.
-
-## Serialized calendar cache with tithi data
-
-Node 24.22.0, five trials per case, median handler time including response reads. Repeated month requests fell from 73.8 to 27.1 µs and unfiltered holiday requests from 38.1 to 21.7 µs. Rotating through 240 months to exceed the cache took 67.2 µs per request. The Worker dry run produced a 37.26 KiB gzipped bundle.
-
-Each Worker isolate retains up to 128 calendar and holiday results in insertion order. Entries contain serialized JSON and headers. Filtered and paginated holidays bypass the cache. New isolates start empty. These local measurements exclude network and Worker startup time.
+Check the live API and bundle size separately. The targets are under 200 ms at the 95th percentile and under 50 KiB for the gzipped Worker. Run `pnpm wrangler deploy --dry-run` to check the bundle size without deploying.
